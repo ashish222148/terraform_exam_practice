@@ -1,0 +1,411 @@
+what is terraform registry: basically terraform registry is the url : http://registry.terraform.io 
+when we start writing the terraform configuration code, file shold have the extension *.tf, name may be anything.
+terraform init:
+    1-download provider
+    2-initialize backend
+    3-download module
+Note: this is one time command unless you change terraform block.
+************************************************************************************************************************************************************************************************terraform Plan:
+    check the configuration drift and present what changes are going to be provisioned.
+
+terraform apply:
+    apply the changes presented in the plan i.e. provision infra / resource
+
+How to Identify Terraform Registry:
+
+1-Official → Always in the hashicorp/ namespace.
+	Example: hashicorp/aws, hashicorp/azurerm
+    
+2-Partner → Shows vendor/company name as namespace.
+	Example: datadog/datadog → maintained by Datadog.
+	Example: newrelic/newrelic → maintained by New Relic.
+
+3-Community → Anyone else, often individuals or small groups.
+	Example: devops-infra/docker (Docker provider by community).
+	Example: community/telegram
+************************************************************************************************************************************************************************************************
+terraform init: 
+
+  Note: terraform can't run without backend, if you not explicitly define backend, it will use the current directory as backend.
+  Backend: Backend is a place where terraform keeps its state file.
+  
+  .terraform.lock.hcl: 
+      Terraform has created a lock file  to record the provider selections it made above. Include this file in your version control repository so that Terraform can guarantee to make the 
+      same selections by default when you run "terraform init" in the future.
+      for Example:
+          # This file is maintained automatically by "terraform init".
+          # Manual edits may be lost in future updates.
+  
+          provider "registry.terraform.io/hashicorp/aws" {
+          version     = "6.13.0"
+          constraints = "6.13.0"
+          hashes = [#######]}
+  
+  \.terraform\providers\registry.terraform.io\hashicorp\aws\6.13.0\windows_amd64: 
+      providers download in .\terraform folder
+  
+  Note: If we change the version in future, new version will be downloaded in new folder. for Example
+      \.terraform\providers\registry.terraform.io\hashicorp\aws\6.13.0
+      \.terraform\providers\registry.terraform.io\hashicorp\aws\6.12.0
+
+      If we have multiple required provider in terraform block, so we need the respective provider block as well.
+       for Example:
+          terraform {
+              required_providers {
+                  aws = {
+                  source  = "hashicorp/aws"
+                  version = "6.13.0"
+                  }
+                  azurerm = {
+                  source  = "hashicorp/azurerm"
+                  version = "4.44.0"
+                  }
+                  oci = {
+                  source  = "oracle/oci"
+                  version = "7.18.0"
+                  }
+              }
+          }
+      
+              provider "aws" {
+              region = "ap-south-1"
+              }
+              provider "azurerm" {
+              # Configuration options
+              }
+              provider "oci" {
+              # Configuration options
+              }
+
+************************************************************************************************************************************************************************************************
+authentication:
+
+1- By providing the ACS key and secret key in provider block: not recommended
+
+  For Example: 
+    terraform {
+      required_providers {
+        aws = {
+          source  = "hashicorp/aws"
+          version = "6.13.0"
+        }
+      }
+    }
+    
+    provider "aws" {
+      region = "ap-south-1"
+      ACS_key = 
+      secret_key = 
+    }
+
+2-Through environment variable:
+  sh-
+    % export AWS_ACS_KEY_ID=
+    % export AWS_SECRET_ACS_KEY=
+    $env:AWS_ACS_KEY_ID=
+    $env:AWS_SECRET_ACS_KEY=
+
+3-Through CLI of the cloud provider like : aws configure
+
+************************************************************************************************************************************************************************************************
+
+By default. Terraform CLI stores its state in the terraform.tfstate file on the local backend.
+
+1-we need terraform block and provider block.
+2-need authentication either through cli or through environment variable.
+3-resource block
+
+Reource ID: reource type + resource name . If we provide duplicate reource id, it will be invalid even if we change the parameter in it.
+  for example:
+    resource "aws_vpc" "aliya-vpc"{}
+  so here: aws_vpc.ailiya-vpc is the resource id.
+
+terraform plan/terraform apply: when we run terraform plan / terraform apply it will first refresh the state and fetch the resource id.
+    terraform plan
+    aws_vpc.name: Refreshing state... [id=vpc-0bb3970043b3978a6]
+
+How it works:
+  1-first when we run terraform plan, it will read the configuration file resource name and check in the state file, if same name exist , it will refresh the id of that resource from state file.
+  2-it will then match the id in provider(aws), and process accordingly.
+
+*****************************************************************************************************************************************************************************************************
+Version constraints are used when configuring:
+  1-modules
+  2-provider requirements
+  3-the required version setting in terraform block
+
+version=">=1.2.0,<2.0.0"
+  It means version should be greater or equal to 1.2.0 but it should be less than 2.0.0
+
+terraform contraints works when there will not be any provider already exist.
+    we can check the terraform.lock.hcl to check the constraint.
+    provider "registry.terraform.io/hashicorp/aws" {
+    version     = "6.12.0"
+    constraints = ">= 6.9.0, < 6.13.0"
+    }
+
+
+    = (or no operator): Allows only one exact version number. Cannot be combined with other conditions.
+    !=: Excludes an exact version number.
+    >, >=, <, <=: Comparisons against a specified version, allowing versions for which the comparison is true. "Greater-than" requests newer versions, and "less-than" requests older versions.
+    ~>: Allows only the rightmost version component to increment. For example, to allow new patch releases within a specific minor release, use the full version number: ~> 1.0.4 will allow installation of 1.0.5 and 1.0.10 but not 1.1.0. 
+        This is usually called the pessimistic constraint operator.
+****************************************************************************************************************************************************************************************************
+
+provider alias:
+Note: there is no duplicate block supported in terraform , but when we mention the alias its supported. suppose you want to make resource in multiple region, then we have to use the alias.
+means we have to explicitly mention the provider block with alias in that resource.
+For Example:
+
+  terraform {
+    required_providers {
+      aws = {
+        source  = "hashicorp/aws"
+        version = ">=7.0.0,<=7.0.1"
+      }
+    }
+  }
+  
+  provider "aws" {
+    region = "ap-south-1"
+  
+  }
+  provider "aws" {
+    region = "ap-south-2"
+    alias = "south2"
+  }
+  
+  resource "aws_vpc" "name" {
+    cidr_block = "192.168.0.0/24"
+    provider = aws.south2
+  }
+
+Most IMP: suppose we have added the alias in any resource , then the existing resource entry will be removed from the configuration file as well as statefile and new resource will be create.
+    so alias must be used at the creation time only else, existing resource will be dormant and we have to manage it manually.
+****************************************************************************************************************************************************************************************************
+Note: terraform destroy -target=aws_instance.web  If you want to delete a single resource.
+
+****************************************************************************************************************************************************************************************************
+Data Types:
+    string -”ashish”
+    integer -10.0
+    list -[“ram”,10,”vijay”]
+    map-key value pair- for example : tag {name=”ashish”}
+    boolean -true or false
+Note: float is not supported data types.
+
+****************************************************************************************************************************************************************************************************
+Variable:
+  terraform {
+    required_providers {
+      aws = {
+        source  = "hashicorp/aws"
+        version = "~>6.13.0"
+      }
+    }
+  }
+  
+  provider "aws" {
+    region = "ap-south-1"
+  }
+
+  //variable declaration
+  variable "pro_region" {
+    type = string
+  }
+  provider "aws" {
+    region = var.pro_region
+    //region = "ap-south-2"
+    alias = "south2"
+  }
+  
+  resource "aws_vpc" "name" {
+    cidr_block = "192.168.0.0/24"
+    provider = aws.south2
+  }
+
+  Note: By default data type is string.
+
+ Question- How to pass value to variable?????
+   when you not provide values, it will not through error, during run it will ask value.
+   
+ Answer-Variable Passing:
+  1-by argument: provide during run time:
+     terraform plan -var region="ap-south-1" -var cidr_block="192.168.0.0/24"
+  2-define in file:
+    a-myfile.txt // extension not necessary
+      region="ap-south-1"
+      cidr_block="192.168.0.0/24"
+
+      terraform plan -var-file=filename(myfile.txt)
+
+     b-terraform by deafults reads variable file in two forms:
+      1-precisely define the file name as terraform.tfvars  --> no need to give the file name while running.
+
+     c-keep the file name as auto.tfvars--for example ashish.auto.tfvars
+
+How to pass default value: we can define the same in variable block.
+
+variable "region"{
+type=string
+default="ap-south-1"
+}
+  3-Through environment variable:
+    export TF_VAR_variablename="value"
+    mostly used in ci/cd when password no need to expose.
+
+    Note:always provide sensitive data through environment variable.
+
+    
+****************************************************************************************************************************************************************************************************     
+     
+Localblock:
+
+1-Suppose we have some values which is repetating in a code multiple times , in that case we are using local block because in case of any change we need to change at one place only.
+2-If we are using the same code in multiple environment and passing the value from -var-file=filename but some vaiable value remain same in all environment , so we are using the local block.
+Example -1:
+  terraform {
+    required_providers {
+      aws = {
+        source  = "hashicorp/aws"
+        version = ">= 6.9.0, < 6.13.0"
+      }
+    }
+  }
+  
+  locals {
+    region     = "ap-south-1"
+    cidr_block = "192.168.0.0/24"
+    tags = {
+      "Name" = "ashish"
+      "vill" = "ailiya"
+    }
+  }
+  provider "aws" {
+    region = local.region
+  }
+  
+  
+  resource "aws_vpc" "name" {
+    cidr_block = local.cidr_block
+    tags       = local.tags
+  }
+
+Example -2: Suppose we have to create two vpc and both will have diffrent variables, we can use nested locals block.
+terraform {
+  required_version = "~>1.13.1"
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.9.0, < 6.13.0"
+    }
+  }
+}
+
+locals {
+  region = "ap-south-1"
+  dev = {
+    cidr_block = "192.168.0.0/24"
+    tags = {
+      "Name" = "ashish"
+      "vill" = "ailiya"
+    }
+  }
+  prod = {
+    cidr_block = "192.168.0.0/24"
+    tags = {
+      "Name" = "ashish"
+      "vill" = "ailiya"
+    }
+  }
+}
+provider "aws" {
+  region = local.region
+}
+
+
+resource "aws_vpc" "name1" {
+  cidr_block = local.dev.cidr_block
+  tags       = local.dev.tags
+}
+resource "aws_vpc" "name2" {
+  cidr_block = local.prod.cidr_block
+  tags       = local.prod.tags
+}
+
+
+************************************************************************************************************************************************************************************************
+Terraform version:
+  terraform {
+    required_version = "~>1.13.1"
+    required_providers {
+      aws = {
+        source  = "hashicorp/aws"
+        version = ">= 6.9.0, < 6.13.0"
+      }
+    }
+  }
+************************************************************************************************************************************************************************************************
+Terraform logs:
+1-by default logging in in INFO mode.
+ in terraform , logging can be enable via environment variable only.
+  export TF_LOG=debug
+  export TF_LOG=trace
+//if TF_LOG is set to trace . it provides highest level of log.
+
+to save terraform log in a file , we use 
+export TF_LOG_PATH=filename.txt
+Note: but only the log will be exported, info will be on the screen.
+
+Note : how to unset log/log path
+  unset TF_LOG_PATH
+  unset TF_LOG
+
+
+************************************************************************************************************************************************************************************************
+output block:
+
+output "ipofvm" {
+  value = aws_instance.public-server.public_ip
+}
+
+Result: the name of output block will be shown:
+  Changes to Outputs:
+    + ipofvm = (known after apply)
+
+
+Interpolation:
+  output "ipofvms" {
+  value = "public ip of vm is : ${aws_instance.public-server.public_ip} and public dns is: ${aws_instance.public-server.public_dns}"
+  }
+
+************************************************************************************************************************************************************************************************
+Note: AMI ID can be create through packer.
+      Packer is an open-source tool from HashiCorp used to automate the creation of machine images.
+************************************************************************************************************************************************************************************************
+
+Data Block:
+
+data "aws_ami" "ailiya-image" {
+  owners = ["137112412989"]
+  most_recent = true
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.8.20250915.0-kernel-6.1-x86_64"]
+  }
+}
+
+************************************************************************************************************************************************************************************************
+State file:
+1-terraform state list
+  data.aws_ami.ailiya-image
+  aws_instance.public-server
+
+2-terraform state show aws_instance.public-server
+
+3-How to remove resource from state file:
+  terraform state rm aws_instance.public-server
+4-How will you know resource is managed by terraform or not?
+  check the id in the resource list and match from gui.
+  
+  
